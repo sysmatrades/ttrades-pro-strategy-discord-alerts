@@ -1,0 +1,1114 @@
+//@version=6
+indicator("Fractal Model° [Pro+]", shorttitle = "TTFM° [Pro+]", overlay = true, max_lines_count = 500, max_boxes_count = 500, max_labels_count = 500, max_bars_back = 5000)
+ 
+const string G_MODEL = "Fractal Model"
+const string G_TIME  = "Time Filters"
+const string G_HTF   = "HTF Candles (PO3)"
+const string G_LBL   = "TTFM Labels (C2 / C3 / C4)"
+const string G_C1L   = "Candle 1 Liquidity"
+const string G_CISD  = "Change in State of Delivery (CISD)"
+const string G_EQ    = "Candle Equilibrium"
+const string G_TSPOT = "T-Spot"
+const string G_PROJ  = "Projections"
+const string G_FLIQ  = "Formation Liquidity"
+const string G_PS    = "Protected Swings"
+const string G_SMT   = "SMT / PSP"
+const string G_TBL   = "Fractal Model Info"
+const string G_ALERT = "Alerts"
+ 
+const string PAIR_AUTO   = "Automatic"
+const string PAIR_1M     = "1m-15m"
+const string PAIR_3M     = "3m-30m"
+const string PAIR_5M     = "5m-1H"
+const string PAIR_15M    = "15m-4H"
+const string PAIR_1H     = "1H-1D"
+const string PAIR_4H     = "4H-1W"
+const string PAIR_1D     = "1D-1M"
+const string PAIR_CUSTOM = "Custom"
+ 
+const string BIAS_NEUTRAL = "Neutral"
+const string BIAS_BULL    = "Bullish"
+const string BIAS_BEAR    = "Bearish"
+const string BIAS_AUTO    = "Automatic"
+ 
+const string AUTO_BIAS_1 = "Auto Bias 1 (C1 Close vs Range)"
+const string AUTO_BIAS_2 = "Auto Bias 2 (HTF Swing Structure)"
+ 
+const string PROJ_WICKS  = "Wicks"
+const string PROJ_BODIES = "Bodies"
+ 
+const string PROJPOS_ORIGIN = "CISD Origin"
+const string PROJPOS_CLOSE  = "CISD Close"
+ 
+const string STYLE_SOLID  = "Solid"
+const string STYLE_DOTTED = "Dotted"
+const string STYLE_DASHED = "Dashed"
+ 
+const string SIZE_AUTO   = "Auto"
+const string SIZE_TINY   = "Tiny"
+const string SIZE_SMALL  = "Small"
+const string SIZE_NORMAL = "Normal"
+const string SIZE_LARGE  = "Large"
+const string SIZE_HUGE   = "Huge"
+ 
+const string POS_TR       = "Top Right"
+const string POS_MR       = "Middle Right"
+const string POS_BR       = "Bottom Right"
+const string POS_TC       = "Top Center"
+const string POS_BC       = "Bottom Center"
+const string POS_TL       = "Top Left"
+const string POS_ML       = "Middle Left"
+const string POS_BL       = "Bottom Left"
+const string POS_ONCHART  = "On Chart"
+ 
+const string TZ_EXCHANGE = "Exchange"
+const string TZ_NY       = "America/New_York"
+const string TZ_CHI      = "America/Chicago"
+const string TZ_LDN      = "Europe/London"
+const string TZ_UTC      = "UTC"
+const string TZ_TOKYO    = "Asia/Tokyo"
+ 
+const string CISD_BOTH = "Bullish & Bearish"
+const string CISD_BULL = "Bullish Only"
+const string CISD_BEAR = "Bearish Only"
+ 
+const string FREQ_BAR   = "Once Per Bar Close"
+const string FREQ_ONCE  = "Once Per Bar"
+ 
+i_history       = input.int(2, "Model History", minval = 0, maxval = 40, group = G_MODEL, tooltip = "Number of previous setups kept on the chart. 0 = current setup only, up to 40 setups of history. Drawings of setups leaving the history are deleted. TradingView keeps at most 500 lines, so very long histories may drop the oldest lines first.")
+i_pairing       = input.string(PAIR_AUTO, "Timeframe Pairing", options = [PAIR_AUTO, PAIR_1M, PAIR_3M, PAIR_5M, PAIR_15M, PAIR_1H, PAIR_4H, PAIR_1D, PAIR_CUSTOM], group = G_MODEL, tooltip = "Automatic adjusts the HTF pairing to the current chart timeframe according to the Fractal Model. Select Custom to define your own LTF / HTF pair.")
+i_customLtf     = input.timeframe("5", "Custom LTF", group = G_MODEL, inline = "custom")
+i_customHtf     = input.timeframe("60", "HTF", group = G_MODEL, inline = "custom", tooltip = "Used only when Timeframe Pairing is set to Custom (ignored otherwise). HTF must be greater than LTF.")
+i_biasMode      = input.string(BIAS_NEUTRAL, "Bias", options = [BIAS_NEUTRAL, BIAS_BULL, BIAS_BEAR, BIAS_AUTO], group = G_MODEL, tooltip = "Bullish / Bearish shows only formations in that direction. Neutral monitors both directions. Automatic derives the bias from the HTF.")
+i_autoBiasMeth  = input.string(AUTO_BIAS_1, "Automatic Bias Method", options = [AUTO_BIAS_1, AUTO_BIAS_2], group = G_MODEL, tooltip = "Used only when Bias = Automatic (ignored otherwise). Works for every pairing, including Custom.\nAuto Bias 1: last closed HTF candle closing above / below its predecessor range.\nAuto Bias 2: HTF swing structure (higher highs / lower lows of the last closed HTF candles).")
+i_cisdDir       = input.string(CISD_BOTH, "CISD Direction", options = [CISD_BOTH, CISD_BULL, CISD_BEAR], group = G_MODEL, tooltip = "Restrict the CISD confirmations used by the model to bullish, bearish or both.")
+i_showSep       = input.bool(true, "HTF Separators", group = G_MODEL, inline = "sep", tooltip = "Vertical lines marking the open of every HTF candle participating in a displayed formation (C1, C2, C3, C4). When off, the color and style are ignored.")
+i_sepColor      = input.color(color.new(#787b86, 40), "", group = G_MODEL, inline = "sep")
+i_sepStyle      = input.string(STYLE_SOLID, "", options = [STYLE_SOLID, STYLE_DOTTED, STYLE_DASHED], group = G_MODEL, inline = "sep")
+ 
+i_applyBelow    = input.timeframe("60", "Apply Below", group = G_TIME, tooltip = "Time filters only apply on charts BELOW this timeframe (default 1 hour). On higher chart timeframes the filters are ignored.")
+i_win1On        = input.bool(false, "Filter 1", group = G_TIME, inline = "w1")
+i_win1          = input.session("0200-0500", "", group = G_TIME, inline = "w1")
+i_win2On        = input.bool(false, "Filter 2", group = G_TIME, inline = "w2")
+i_win2          = input.session("0800-1100", "", group = G_TIME, inline = "w2")
+i_win3On        = input.bool(false, "Filter 3", group = G_TIME, inline = "w3", tooltip = "Tick a filter to enable it. Formations whose C2 swing falls outside every enabled window are filtered out. The time windows are ignored while their checkbox is off; with no checkbox ticked there is no time filter.")
+i_win3          = input.session("1330-1615", "", group = G_TIME, inline = "w3")
+i_timezone      = input.string(TZ_NY, "Timezone", options = [TZ_EXCHANGE, TZ_NY, TZ_CHI, TZ_LDN, TZ_UTC, TZ_TOKYO], group = G_TIME, tooltip = "Timezone used to evaluate the filter windows and the HTF time labels. Ignored when no filter is enabled (except for HTF time labels).")
+ 
+i_htfShow       = input.bool(true, "Show HTF Candles", group = G_HTF, tooltip = "Master switch. When off, every other option of this group is ignored.")
+i_htfCount      = input.int(4, "Number of Candles", minval = 1, maxval = 40, group = G_HTF)
+i_htfOffset     = input.int(20, "Offset", minval = 1, maxval = 200, group = G_HTF, inline = "geo")
+i_htfWidth      = input.int(4, "Width", minval = 1, maxval = 20, group = G_HTF, inline = "geo")
+i_htfSpacing    = input.int(2, "Spacing", minval = 0, maxval = 20, group = G_HTF, inline = "geo", tooltip = "Offset: bars to the right of the last bar. Width: bars per HTF candle body. Spacing: bars between HTF candles.")
+i_htfBullBody   = input.color(color.new(#6aae68, 20), "Bull Body", group = G_HTF, inline = "hb")
+i_htfBullBorder = input.color(color.new(#4a8c48, 0), "Border", group = G_HTF, inline = "hb")
+i_htfBullWick   = input.color(color.new(#4a8c48, 0), "Wick", group = G_HTF, inline = "hb")
+i_htfBearBody   = input.color(color.new(#000000, 0), "Bear Body", group = G_HTF, inline = "hr")
+i_htfBearBorder = input.color(color.new(#000000, 0), "Border", group = G_HTF, inline = "hr")
+i_htfBearWick   = input.color(color.new(#000000, 0), "Wick", group = G_HTF, inline = "hr")
+i_htfTimeLbl    = input.bool(false, "HTF Time Labels", group = G_HTF, inline = "htl", tooltip = "Time labels under each HTF candle. Ignored when Show HTF Candles is off. Daily HTF candles are labeled by the trading day they close on (Forex-safe).")
+i_htfTimeSize   = input.string(SIZE_TINY, "", options = [SIZE_TINY, SIZE_SMALL, SIZE_NORMAL], group = G_HTF, inline = "htl")
+i_htfTimeColor  = input.color(#787b86, "", group = G_HTF, inline = "htl")
+i_htfLevels     = input.bool(true, "Mirror Model Levels on HTF Candles", group = G_HTF, tooltip = "Extends C1 Liquidity, candle EQ and the current HTF open onto the HTF candles. Ignored when Show HTF Candles is off; C1 Liquidity / EQ are also ignored when their own toggles are off.")
+i_htfHideAbove  = input.bool(true, "Hide HTF Candles Above Chart TF", group = G_HTF, tooltip = "Hides the HTF candles when the HTF is not greater than the chart timeframe.")
+ 
+i_lblShow       = input.bool(true, "Show Labels", group = G_LBL, inline = "lb", tooltip = "Master switch for the C2 / C3 / C4 labels. When off, the other options of this group are ignored.")
+i_lblSize       = input.string(SIZE_TINY, "", options = [SIZE_AUTO, SIZE_TINY, SIZE_SMALL, SIZE_NORMAL, SIZE_LARGE], group = G_LBL, inline = "lb")
+i_lblValid      = input.color(#5d606b, "Valid", group = G_LBL, inline = "lc")
+i_lblFail       = input.color(#f23645, "Failed", group = G_LBL, inline = "lc")
+i_lblConsol     = input.color(#ff9800, "Consolidation", group = G_LBL, inline = "lc", tooltip = "Gray: setup valid (C2 at the swing, C4 at the C4 open on the C3 equilibrium).\nRed XC2: price returned beyond the C2 swing during C3 (setup failed).\nOrange XC3: C3 closed without failing and without expanding (potential consolidation).\nRed XC4: C4 traded back through the C3 equilibrium (T-Spot invalidated).")
+ 
+i_c1lShow       = input.bool(true, "Show C1 Liquidity", group = G_C1L, inline = "c1", tooltip = "Thin line from the C1 swing to the end of C2. Color, style and width are ignored when off.")
+i_c1lColor      = input.color(#000000, "", group = G_C1L, inline = "c1")
+i_c1lStyle      = input.string(STYLE_SOLID, "", options = [STYLE_SOLID, STYLE_DOTTED, STYLE_DASHED], group = G_C1L, inline = "c1")
+i_c1lWidth      = input.int(1, "", minval = 1, maxval = 4, group = G_C1L, inline = "c1")
+ 
+i_cisdShow      = input.bool(true, "Show CISD", group = G_CISD, inline = "cs", tooltip = "Draws the CISD lines (including Early / Continuation lines). Style and width are ignored when off.")
+i_cisdBullCol   = input.color(#2962ff, "Bull", group = G_CISD, inline = "cs")
+i_cisdBearCol   = input.color(#2962ff, "Bear", group = G_CISD, inline = "cs")
+i_cisdStyle     = input.string(STYLE_SOLID, "Style", options = [STYLE_SOLID, STYLE_DOTTED, STYLE_DASHED], group = G_CISD, inline = "cs2")
+i_cisdWidth     = input.int(1, "Width", minval = 1, maxval = 4, group = G_CISD, inline = "cs2")
+i_earlyCisd     = input.bool(true, "Early CISD for C2", group = G_CISD, inline = "ec")
+i_earlyCisdCol  = input.color(color.new(#2962ff, 50), "", group = G_CISD, inline = "ec", tooltip = "Confirms the CISD while C2 is still forming (before the C2 HTF close). The live line color is ignored when Show CISD is off.")
+i_contCisd      = input.bool(false, "Continuation CISD", group = G_CISD, inline = "cc")
+i_contCisdCol   = input.color(#9c27b0, "", group = G_CISD, inline = "cc", tooltip = "Marks CISDs that form in the direction of an active setup after C3 (orderflow continuation). The color is ignored when off.")
+ 
+i_eqShow        = input.bool(true, "Show Candle EQ", group = G_EQ, inline = "eq", tooltip = "Dotted EQ line spanning only the HTF candle it belongs to. Color and style are ignored when off.")
+i_eqColor       = input.color(#000000, "", group = G_EQ, inline = "eq")
+i_eqStyle       = input.string(STYLE_DOTTED, "", options = [STYLE_SOLID, STYLE_DOTTED, STYLE_DASHED], group = G_EQ, inline = "eq")
+i_prevEqShow    = input.bool(false, "Previous Candle EQ", group = G_EQ, inline = "peq", tooltip = "Adds the EQ of the candle before the previous one. Color and style are ignored when off.")
+i_prevEqColor   = input.color(#787b86, "", group = G_EQ, inline = "peq")
+i_prevEqStyle   = input.string(STYLE_DASHED, "", options = [STYLE_SOLID, STYLE_DOTTED, STYLE_DASHED], group = G_EQ, inline = "peq")
+ 
+i_tsShow        = input.bool(true, "Show T-Spot", group = G_TSPOT, tooltip = "Colors and border are ignored when off.")
+i_tsBullCol     = input.color(color.new(#6aae68, 78), "Bullish", group = G_TSPOT, inline = "ts")
+i_tsBearCol     = input.color(color.new(#787b86, 78), "Bearish", group = G_TSPOT, inline = "ts")
+i_tsBorder      = input.color(color.new(#000000, 100), "Border", group = G_TSPOT, inline = "ts", tooltip = "The T-Spot marks where the next HTF candle wick is anticipated: from the HTF open to the previous candle EQ (light green for bullish, light gray for bearish formations).")
+ 
+i_projShow      = input.bool(true, "Show Projections", group = G_PROJ, tooltip = "Master switch. When off, every other option of this group is ignored.")
+i_projSource    = input.string(PROJ_WICKS, "Projection Anchor", options = [PROJ_WICKS, PROJ_BODIES], group = G_PROJ, tooltip = "Wicks: range measured from the CISD level to the swing wick. Bodies: range measured to the swing body.")
+i_projLevels    = input.string("-1, -2, -2.5, -4, -4.5", "Levels", group = G_PROJ, tooltip = "Comma separated standard deviation levels of the CISD range (max 10).")
+i_projColor     = input.color(#787b86, "", group = G_PROJ, inline = "pj")
+i_projStyle     = input.string(STYLE_SOLID, "", options = [STYLE_SOLID, STYLE_DOTTED, STYLE_DASHED], group = G_PROJ, inline = "pj")
+i_projWidth     = input.int(1, "", minval = 1, maxval = 4, group = G_PROJ, inline = "pj")
+i_projPos       = input.string(PROJPOS_ORIGIN, "Stub Position", options = [PROJPOS_ORIGIN, PROJPOS_CLOSE], group = G_PROJ, tooltip = "CISD Origin: stubs start at the origin bar of the delivery series (as in the reference). CISD Close: stubs start at the bar that closes beyond the CISD.")
+i_projLength    = input.int(3, "Line Length (bars)", minval = 2, maxval = 100, group = G_PROJ)
+i_projLblSize   = input.string(SIZE_TINY, "Label Size", options = [SIZE_TINY, SIZE_SMALL, SIZE_NORMAL], group = G_PROJ)
+ 
+i_flShow        = input.bool(true, "Show Formation Liquidity", group = G_FLIQ, inline = "fl", tooltip = "Dotted lines from the swing bar to the current formation bar. Color, style and width are ignored when off.")
+i_flColor       = input.color(#000000, "", group = G_FLIQ, inline = "fl")
+i_flStyle       = input.string(STYLE_DOTTED, "", options = [STYLE_SOLID, STYLE_DOTTED, STYLE_DASHED], group = G_FLIQ, inline = "fl")
+i_flWidth       = input.int(1, "", minval = 1, maxval = 4, group = G_FLIQ, inline = "fl")
+ 
+i_psShow        = input.bool(true, "Show Protected Swings", group = G_PS, inline = "ps", tooltip = "A dot placed beyond the C2 swing (below it for bullish, above it for bearish) so it never overlaps the swing or the C2 label. Color, shape and size are ignored when off.")
+i_psColor       = input.color(#00897b, "", group = G_PS, inline = "ps")
+i_psShape       = input.string("●", "Shape", options = ["●", "◆", "▲", "■"], group = G_PS, inline = "ps2")
+i_psSize        = input.string(SIZE_NORMAL, "Size", options = [SIZE_TINY, SIZE_SMALL, SIZE_NORMAL, SIZE_LARGE, SIZE_HUGE], group = G_PS, inline = "ps2")
+i_psOffset      = input.float(1.5, "Offset (ticks)", minval = 0, step = 0.5, group = G_PS, inline = "ps3", tooltip = "Extra distance in ticks from the swing, to keep the dot clear of the C2 label.")
+i_psCross       = input.bool(false, "Cross-Asset Protection (SMT pair)", group = G_PS, tooltip = "When on and an SMT pair is available, the swing is only considered protected while the paired asset also holds its own C2 swing. If the pair breaks its swing, the line stops and the Protected Swing alert is not sent. Ignored when no SMT pair is available.")
+ 
+i_smtShow       = input.bool(true, "Show SMT", group = G_SMT, inline = "smt")
+i_smtColor      = input.color(#e91e63, "", group = G_SMT, inline = "smt")
+i_smtLabel      = input.bool(true, "SMT Label", group = G_SMT, inline = "smt", tooltip = "Ignored when Show SMT is off.")
+i_smtAuto       = input.bool(true, "Automatic SMT Pair", group = G_SMT, tooltip = "Automatically pairs index / micro futures (NQ-ES-YM-RTY, MNQ-MES-MYM-M2K), local / dated contracts, FX majors, metals and crypto. When off (or when no pair is found) the Manual SMT Symbol is used.")
+i_smtSymbol     = input.symbol("CME_MINI:ES1!", "Manual SMT Symbol", group = G_SMT, tooltip = "Used only when Automatic SMT Pair is off or no automatic pair exists for the chart symbol.")
+i_smtHtf        = input.bool(true, "HTF Candles SMT", group = G_SMT, tooltip = "Marks SMT divergences between the HTF candles of the chart symbol and the SMT pair. Drawn on the HTF candles, so it is ignored when Show HTF Candles is off.")
+i_pspShow       = input.bool(true, "Show C1 / C2 PSP", group = G_SMT, inline = "psp")
+i_pspColor      = input.color(#ff5d00, "", group = G_SMT, inline = "psp", tooltip = "Precision Swing Point: the HTF candle closes in opposite direction on the chart symbol versus the SMT pair. Drawn on the HTF candles (ignored when they are hidden).")
+ 
+i_tblShow       = input.bool(true, "Show Info Table", group = G_TBL, tooltip = "Master switch. When off, every other option of this group is ignored.")
+i_tblPos        = input.string(POS_MR, "Location", options = [POS_TR, POS_MR, POS_BR, POS_TC, POS_BC, POS_TL, POS_ML, POS_BL, POS_ONCHART], group = G_TBL)
+i_tblSize       = input.string(SIZE_SMALL, "Size", options = [SIZE_TINY, SIZE_SMALL, SIZE_NORMAL, SIZE_LARGE], group = G_TBL)
+i_tblBorder     = input.bool(true, "Border", group = G_TBL, inline = "tb", tooltip = "Border color is ignored when the border is off.")
+i_tblBorderCol  = input.color(#000000, "", group = G_TBL, inline = "tb")
+i_tblBg         = input.color(color.new(#d1d4dc, 0), "Background", group = G_TBL, inline = "tc")
+i_tblText       = input.color(#000000, "Text", group = G_TBL, inline = "tc")
+i_tblAsset      = input.bool(true, "Show Asset & Timeframe", group = G_TBL)
+i_tblCountdown  = input.bool(true, "Show HTF Countdown", group = G_TBL)
+i_tblBias       = input.bool(true, "Show Bias & Time Filter", group = G_TBL, tooltip = "Shows the bias and, below it, the active time-filter windows (nothing when no filter is on).")
+ 
+i_alC2          = input.bool(true, "C2 Formation", group = G_ALERT, inline = "a1")
+i_alC3          = input.bool(true, "C3 Formation", group = G_ALERT, inline = "a1")
+i_alC4          = input.bool(true, "C4 Formation", group = G_ALERT, inline = "a1")
+i_alCisd        = input.bool(true, "CISD", group = G_ALERT, inline = "a2")
+i_alProj        = input.bool(true, "Projection", group = G_ALERT, inline = "a2")
+i_alEarlyCisd   = input.bool(false, "Early CISD", group = G_ALERT, inline = "a2")
+i_alFail        = input.bool(false, "Setup Failure", group = G_ALERT, inline = "a2")
+i_alProtected   = input.bool(false, "Protected Swing", group = G_ALERT, inline = "a3")
+i_alCont        = input.bool(false, "Continuation", group = G_ALERT, inline = "a3", tooltip = "Continuation alerts need Continuation CISD enabled.")
+i_alSmt         = input.bool(false, "SMT / PSP", group = G_ALERT, inline = "a3", tooltip = "SMT / PSP alerts need an SMT pair to be available.")
+i_alFreq        = input.string(FREQ_BAR, "Frequency", options = [FREQ_BAR, FREQ_ONCE], group = G_ALERT)
+ 
+const int DIR_BULL = 1
+const int DIR_BEAR = -1
+const int DIR_NONE = 0
+ 
+const int ST_C2      = 0
+const int ST_C3      = 1
+const int ST_C4      = 2
+const int ST_FAILED  = 3
+const int ST_CONSOL  = 4
+const int ST_DONE    = 5
+ 
+const int MAX_PROJ_LEVELS = 10
+const int MAX_HTF_STORE   = 45
+ 
+const string TXT_C2         = "C2"
+const string TXT_C3         = "C3"
+const string TXT_C4         = "C4"
+const string TXT_SMT        = "SMT"
+const string TXT_PSP        = "PSP"
+const string TXT_MODEL      = " Model"
+const string TXT_BIAS       = "Bias: "
+const string TXT_WARN       = "⚠ Chart TF > Model LTF\nCISD & Projections hidden"
+const string TXT_INVALID    = "⚠ Invalid Custom Pairing"
+const string TXT_ALERT_NAME = "Fractal Model° [Pro+]"
+ 
+const color COL_NONE    = color.new(#000000, 100)
+const color COL_WARN    = #f23645
+ 
+int SETUP_KEEP = i_history + 1
+ 
+ALERT_FREQ = i_alFreq == FREQ_BAR ? alert.freq_once_per_bar_close : alert.freq_once_per_bar
+ 
+string TZ_USED = i_timezone == TZ_EXCHANGE ? syminfo.timezone : i_timezone
+ 
+int  CHART_SEC = timeframe.in_seconds(timeframe.period)
+int  APPLY_SEC = i_applyBelow == "" ? CHART_SEC + 1 : timeframe.in_seconds(i_applyBelow)
+bool USE_TF    = (i_win1On or i_win2On or i_win3On) and CHART_SEC < APPLY_SEC
+ 
+type HtfCandle
+    float o              = na
+    float h              = na
+    float l              = na
+    float c              = na
+    int   t              = na
+    int   tc             = na
+    int   oBar           = na
+    int   hBar           = na
+    int   lBar           = na
+    float hBody          = na
+    float lBody          = na
+    float bullCisd       = na
+    int   bullCisdBar    = na
+    bool  bullCisdHit    = false
+    int   bullCisdHitBar = na
+    float bearCisd       = na
+    int   bearCisdBar    = na
+    bool  bearCisdHit    = false
+    int   bearCisdHitBar = na
+    bool  lowInWin       = false
+    bool  highInWin      = false
+    bool  smtBull        = false
+    bool  smtBear        = false
+    bool  psp            = false
+ 
+type Setup
+    int          dir        = 0
+    int          state      = 0
+    float        c1Liq      = na
+    int          c1LiqBar   = na
+    float        c2Ext      = na
+    int          c2ExtBar   = na
+    float        c2ExtBody  = na
+    float        c2Hi       = na
+    float        c2Lo       = na
+    float        c2Eq       = na
+    float        c3Eq       = na
+    float        cisdLvl    = na
+    int          cisdStart  = na
+    int          cisdBar    = na
+    bool         cisdDone   = false
+    bool         early      = false
+    float        contLvl    = na
+    int          contStart  = na
+    bool         contHit    = false
+    float        pairExt    = na
+    bool         pairBroken = false
+    label        lC2        = na
+    label        lC4        = na
+    box          tsBox      = na
+    line         tsEqLine   = na
+    line         c1Line     = na
+    line         cisdLine   = na
+    label        psLine     = na
+    line         smtLine    = na
+    label        smtLbl     = na
+    array<line>  proj       = na
+    array<label> projLbl    = na
+    array<box>   tspot      = na
+    array<line>  eqLines    = na
+    array<line>  flLines    = na
+    array<float> flLvls     = na
+    array<line>  seps       = na
+    array<line>  contLines  = na
+ 
+f_lineStyle(string s) =>
+    switch s
+        STYLE_DOTTED => line.style_dotted
+        STYLE_DASHED => line.style_dashed
+        => line.style_solid
+ 
+f_size(string s) =>
+    switch s
+        SIZE_AUTO   => size.auto
+        SIZE_TINY   => size.tiny
+        SIZE_SMALL  => size.small
+        SIZE_NORMAL => size.normal
+        SIZE_LARGE  => size.large
+        SIZE_HUGE   => size.huge
+        => size.small
+ 
+f_tablePos(string s) =>
+    switch s
+        POS_TR => position.top_right
+        POS_MR => position.middle_right
+        POS_BR => position.bottom_right
+        POS_TC => position.top_center
+        POS_BC => position.bottom_center
+        POS_TL => position.top_left
+        POS_ML => position.middle_left
+        POS_BL => position.bottom_left
+        => position.middle_right
+ 
+f_tfToLabel(string tf) =>
+    int sec = timeframe.in_seconds(tf)
+    string out = ""
+    if sec < 60
+        out := str.tostring(sec) + "s"
+    else if sec < 3600
+        out := str.tostring(math.round(sec / 60.0)) + "m"
+    else if sec < 86400
+        out := str.tostring(math.round(sec / 3600.0)) + "H"
+    else if sec < 604800
+        out := str.tostring(math.round(sec / 86400.0)) + "D"
+    else if sec < 2419200
+        out := str.tostring(math.round(sec / 604800.0)) + "W"
+    else
+        out := str.tostring(math.max(1, math.round(sec / 2628000.0))) + "M"
+    out
+ 
+f_resolvePair() =>
+    int chartSec = timeframe.in_seconds(timeframe.period)
+    string p = i_pairing
+    if p == PAIR_AUTO
+        p := chartSec <= 60 ? PAIR_1M : chartSec <= 180 ? PAIR_3M : chartSec <= 300 ? PAIR_5M : chartSec <= 900 ? PAIR_15M : chartSec <= 3600 ? PAIR_1H : chartSec <= 14400 ? PAIR_4H : PAIR_1D
+    string ltf = timeframe.period
+    string htf = "60"
+    switch p
+        PAIR_1M =>
+            ltf := "1"
+            htf := "15"
+        PAIR_3M =>
+            ltf := "3"
+            htf := "30"
+        PAIR_5M =>
+            ltf := "5"
+            htf := "60"
+        PAIR_15M =>
+            ltf := "15"
+            htf := "240"
+        PAIR_1H =>
+            ltf := "60"
+            htf := "D"
+        PAIR_4H =>
+            ltf := "240"
+            htf := "W"
+        PAIR_1D =>
+            ltf := "D"
+            htf := "M"
+        PAIR_CUSTOM =>
+            ltf := i_customLtf == "" ? timeframe.period : i_customLtf
+            htf := i_customHtf == "" ? "60" : i_customHtf
+    string name = p == PAIR_CUSTOM ? f_tfToLabel(ltf) + "-" + f_tfToLabel(htf) : p
+    [ltf, htf, name]
+ 
+f_parseLevels(string s) =>
+    array<string> parts = str.split(s, ",")
+    array<float> out = array.new<float>()
+    for p in parts
+        float v = str.tonumber(str.replace_all(p, " ", ""))
+        if not na(v) and out.size() < MAX_PROJ_LEVELS
+            out.push(v)
+    out
+ 
+f_countdown(int ms) =>
+    int s  = math.max(0, int(math.floor(nz(ms) / 1000.0)))
+    int hh = int(math.floor(s / 3600.0))
+    int mm = int(math.floor((s - hh * 3600) / 60.0))
+    int ss = s - hh * 3600 - mm * 60
+    str.tostring(hh, "00") + ":" + str.tostring(mm, "00") + ":" + str.tostring(ss, "00")
+ 
+f_filterText() =>
+    string out = ""
+    if USE_TF
+        if i_win1On
+            out += i_win1
+        if i_win2On
+            out += (out == "" ? "" : "\n") + i_win2
+        if i_win3On
+            out += (out == "" ? "" : "\n") + i_win3
+    out
+ 
+f_autoSmt() =>
+    string root   = syminfo.root
+    string tk     = syminfo.ticker
+    string suffix = str.replace(tk, root, "", 0)
+    string pr     = ""
+    string ex     = ""
+    if syminfo.type == "futures"
+        switch root
+            "NQ" =>
+                pr := "ES"
+                ex := "CME_MINI"
+            "ES" =>
+                pr := "NQ"
+                ex := "CME_MINI"
+            "YM" =>
+                pr := "ES"
+                ex := "CME_MINI"
+            "RTY" =>
+                pr := "ES"
+                ex := "CME_MINI"
+            "MNQ" =>
+                pr := "MES"
+                ex := "CME_MINI"
+            "MES" =>
+                pr := "MNQ"
+                ex := "CME_MINI"
+            "MYM" =>
+                pr := "MES"
+                ex := "CME_MINI"
+            "M2K" =>
+                pr := "MES"
+                ex := "CME_MINI"
+            "GC" =>
+                pr := "SI"
+                ex := "COMEX"
+            "SI" =>
+                pr := "GC"
+                ex := "COMEX"
+            "MGC" =>
+                pr := "SIL"
+                ex := "COMEX"
+            "6E" =>
+                pr := "6B"
+                ex := "CME"
+            "6B" =>
+                pr := "6E"
+                ex := "CME"
+    else
+        ex := syminfo.prefix
+        switch tk
+            "EURUSD"  => pr := "GBPUSD"
+            "GBPUSD"  => pr := "EURUSD"
+            "AUDUSD"  => pr := "NZDUSD"
+            "NZDUSD"  => pr := "AUDUSD"
+            "XAUUSD"  => pr := "XAGUSD"
+            "XAGUSD"  => pr := "XAUUSD"
+            "BTCUSD"  => pr := "ETHUSD"
+            "ETHUSD"  => pr := "BTCUSD"
+            "BTCUSDT" => pr := "ETHUSDT"
+            "ETHUSDT" => pr := "BTCUSDT"
+            "NAS100"  => pr := "US500"
+            "US500"   => pr := "NAS100"
+            "US30"    => pr := "US500"
+        suffix := ""
+    pr == "" ? "" : ex + ":" + pr + suffix
+ 
+f_lblColor(int state) =>
+    state == ST_FAILED ? i_lblFail : state == ST_CONSOL ? i_lblConsol : i_lblValid
+ 
+method update(HtfCandle self, float bearSer, int bearSerB, float bullSer, int bullSerB, bool inWin, int tClose) =>
+    self.c  := close
+    self.tc := tClose
+    if na(self.l) or low < self.l
+        self.l           := low
+        self.lBar        := bar_index
+        self.lBody       := math.min(open, close)
+        self.bullCisd    := bearSer
+        self.bullCisdBar := bearSerB
+        self.bullCisdHit := false
+        self.lowInWin    := inWin
+    if na(self.h) or high > self.h
+        self.h           := high
+        self.hBar        := bar_index
+        self.hBody       := math.max(open, close)
+        self.bearCisd    := bullSer
+        self.bearCisdBar := bullSerB
+        self.bearCisdHit := false
+        self.highInWin   := inWin
+    if not self.bullCisdHit and not na(self.bullCisd) and close > self.bullCisd and bar_index > nz(self.bullCisdBar, bar_index)
+        self.bullCisdHit    := true
+        self.bullCisdHitBar := bar_index
+    if not self.bearCisdHit and not na(self.bearCisd) and close < self.bearCisd and bar_index > nz(self.bearCisdBar, bar_index)
+        self.bearCisdHit    := true
+        self.bearCisdHitBar := bar_index
+    self
+ 
+method wipe(array<line> a) =>
+    if not na(a)
+        for l in a
+            l.delete()
+        a.clear()
+ 
+method wipe(array<label> a) =>
+    if not na(a)
+        for l in a
+            l.delete()
+        a.clear()
+ 
+method wipe(array<box> a) =>
+    if not na(a)
+        for b in a
+            b.delete()
+        a.clear()
+ 
+method wipeFuture(Setup s) =>
+    s.proj.wipe()
+    s.projLbl.wipe()
+    s.tspot.wipe()
+    s.eqLines.wipe()
+    s.c1Line.delete()
+    s.psLine.delete()
+    s
+ 
+method wipeAll(Setup s) =>
+    s.wipeFuture()
+    s.lC2.delete()
+    s.lC4.delete()
+    s.cisdLine.delete()
+    s.smtLine.delete()
+    s.smtLbl.delete()
+    s.flLines.wipe()
+    s.seps.wipe()
+    s.contLines.wipe()
+    s
+ 
+method paint(Setup s, bool inC4) =>
+    if s.state == ST_FAILED or s.state == ST_CONSOL
+        label  tgt = inC4 ? s.lC4 : s.lC2
+        string nm  = inC4 ? TXT_C4 : s.state == ST_CONSOL ? TXT_C3 : TXT_C2
+        if not na(tgt)
+            tgt.set_textcolor(f_lblColor(s.state))
+            tgt.set_text("X" + nm)
+    s
+ 
+f_modelLabel(int x, float y, int dir, string txt, color col) =>
+    label.new(x, y, txt, xloc = xloc.bar_index, color = COL_NONE, textcolor = col, style = dir == DIR_BULL ? label.style_label_up : label.style_label_down, size = f_size(i_lblSize))
+ 
+f_newSetup(int dir) =>
+    Setup.new(dir = dir, state = ST_C2, proj = array.new<line>(), projLbl = array.new<label>(), tspot = array.new<box>(), eqLines = array.new<line>(), flLines = array.new<line>(), flLvls = array.new<float>(), seps = array.new<line>(), contLines = array.new<line>())
+ 
+f_separator(int t) =>
+    line.new(t, close, t, close + syminfo.mintick, xloc = xloc.bar_time, extend = extend.both, color = i_sepColor, style = f_lineStyle(i_sepStyle), width = 1)
+ 
+f_tspot(Setup s, int tOpen, int tClose, float htfOpen, float prevEq) =>
+    s.tsBox    := na
+    s.tsEqLine := na
+    if i_tsShow and not na(prevEq)
+        float top = math.max(htfOpen, prevEq)
+        float bot = math.min(htfOpen, prevEq)
+        s.tsBox := box.new(tOpen, top, tClose, bot, xloc = xloc.bar_time, border_color = i_tsBorder, bgcolor = s.dir == DIR_BULL ? i_tsBullCol : i_tsBearCol)
+        s.tspot.push(s.tsBox)
+    if i_eqShow and not na(prevEq)
+        s.tsEqLine := line.new(tOpen, prevEq, tClose, prevEq, xloc = xloc.bar_time, color = i_eqColor, style = f_lineStyle(i_eqStyle), width = 1)
+        s.eqLines.push(s.tsEqLine)
+    s
+ 
+f_projections(Setup s, array<float> levels) =>
+    if i_projShow and levels.size() > 0
+        float anchor = i_projSource == PROJ_WICKS ? s.c2Ext : s.c2ExtBody
+        float rng    = s.cisdLvl - anchor
+        int   x1     = i_projPos == PROJPOS_ORIGIN ? nz(s.cisdStart, s.cisdBar) : s.cisdBar
+        int   x2     = x1 + i_projLength
+        for k in levels
+            float y = s.cisdLvl - k * rng
+            s.proj.push(line.new(x1, y, x2, y, xloc = xloc.bar_index, color = i_projColor, style = f_lineStyle(i_projStyle), width = i_projWidth))
+            s.projLbl.push(label.new(x1, y, str.tostring(k), xloc = xloc.bar_index, color = COL_NONE, textcolor = i_projColor, style = label.style_label_right, size = f_size(i_projLblSize)))
+    s
+ 
+[LTF_TF, HTF_TF, PAIR_NAME] = f_resolvePair()
+int  LTF_SEC     = timeframe.in_seconds(LTF_TF)
+int  HTF_SEC     = timeframe.in_seconds(HTF_TF)
+bool PAIR_VALID  = HTF_SEC > LTF_SEC
+bool LTF_OK      = CHART_SEC <= LTF_SEC
+bool HTF_ABOVE   = HTF_SEC > CHART_SEC
+bool MODEL_ON    = PAIR_VALID and LTF_OK and HTF_ABOVE
+bool HTF_DRAW_ON = i_htfShow and (HTF_ABOVE or not i_htfHideAbove)
+ 
+var array<float> PROJ_LEVELS = f_parseLevels(i_projLevels)
+ 
+int  tWin1       = USE_TF and i_win1On ? time(timeframe.period, i_win1, TZ_USED) : na
+int  tWin2       = USE_TF and i_win2On ? time(timeframe.period, i_win2, TZ_USED) : na
+int  tWin3       = USE_TF and i_win3On ? time(timeframe.period, i_win3, TZ_USED) : na
+bool inWin1      = i_win1On and not na(tWin1)
+bool inWin2      = i_win2On and not na(tWin2)
+bool inWin3      = i_win3On and not na(tWin3)
+bool inWindowNow = not USE_TF or inWin1 or inWin2 or inWin3
+ 
+var float bearSerOpen = na
+var int   bearSerBar  = na
+var float bullSerOpen = na
+var int   bullSerBar  = na
+bool isBearBar = close < open
+bool isBullBar = close > open
+if isBearBar and (not (close[1] < open[1]) or na(bearSerOpen))
+    bearSerOpen := open
+    bearSerBar  := bar_index
+if isBullBar and (not (close[1] > open[1]) or na(bullSerOpen))
+    bullSerOpen := open
+    bullSerBar  := bar_index
+ 
+bool isNewHtf = timeframe.change(HTF_TF)
+int  htfCloseT = nz(time_close(HTF_TF), time + HTF_SEC * 1000)
+var array<HtfCandle> htfs = array.new<HtfCandle>()
+var HtfCandle curHtf = na
+bool htfClosedNow = false
+if isNewHtf or na(curHtf)
+    if not na(curHtf)
+        htfs.push(curHtf)
+        htfClosedNow := true
+        if htfs.size() > MAX_HTF_STORE
+            htfs.shift()
+    curHtf := HtfCandle.new(o = open, t = time, tc = htfCloseT, oBar = bar_index)
+curHtf.update(bearSerOpen, bearSerBar, bullSerOpen, bullSerBar, inWindowNow, htfCloseT)
+ 
+var int autoBias = DIR_NONE
+if htfClosedNow and htfs.size() >= 2
+    HtfCandle a = htfs.get(htfs.size() - 1)
+    HtfCandle b = htfs.get(htfs.size() - 2)
+    if i_autoBiasMeth == AUTO_BIAS_1
+        autoBias := a.c > b.h ? DIR_BULL : a.c < b.l ? DIR_BEAR : autoBias
+    else
+        autoBias := a.h > b.h and a.l > b.l ? DIR_BULL : a.h < b.h and a.l < b.l ? DIR_BEAR : DIR_NONE
+int    BIAS_DIR   = i_biasMode == BIAS_BULL ? DIR_BULL : i_biasMode == BIAS_BEAR ? DIR_BEAR : i_biasMode == BIAS_AUTO ? autoBias : DIR_NONE
+bool   ALLOW_BULL = BIAS_DIR != DIR_BEAR and i_cisdDir != CISD_BEAR
+bool   ALLOW_BEAR = BIAS_DIR != DIR_BULL and i_cisdDir != CISD_BULL
+string BIAS_TEXT  = i_biasMode == BIAS_AUTO ? "Auto (" + (autoBias == DIR_BULL ? BIAS_BULL : autoBias == DIR_BEAR ? BIAS_BEAR : BIAS_NEUTRAL) + ")" : i_biasMode
+ 
+var string SMT_AUTO = f_autoSmt()
+string SMT_SYMBOL = i_smtAuto and SMT_AUTO != "" ? SMT_AUTO : i_smtSymbol
+bool   SMT_ON     = (i_smtShow or i_pspShow or i_smtHtf or i_psCross) and SMT_SYMBOL != "" and SMT_SYMBOL != syminfo.tickerid
+string SMT_REQ    = SMT_ON ? ticker.modify(SMT_SYMBOL, backadjustment = backadjustment.on) : syminfo.tickerid
+string SMT_TF_HTF  = SMT_ON ? HTF_TF : timeframe.period
+string SMT_REQ_LIVE = SMT_ON and i_psCross ? SMT_REQ : syminfo.tickerid
+[pH1, pL1, pO1, pC1, pH2, pL2] = request.security(SMT_REQ, SMT_TF_HTF, [high[1], low[1], open[1], close[1], high[2], low[2]], lookahead = barmerge.lookahead_on, ignore_invalid_symbol = true)
+[pLvH, pLvL] = request.security(SMT_REQ_LIVE, timeframe.period, [high, low], ignore_invalid_symbol = true)
+ 
+if SMT_ON and htfClosedNow and htfs.size() >= 2 and not na(pL2)
+    HtfCandle a = htfs.get(htfs.size() - 1)
+    HtfCandle b = htfs.get(htfs.size() - 2)
+    a.smtBull := a.l < b.l and pL1 >= pL2
+    a.smtBear := a.h > b.h and pH1 <= pH2
+    int dirA  = a.c > a.o ? 1 : a.c < a.o ? -1 : 0
+    int dirP  = pC1 > pO1 ? 1 : pC1 < pO1 ? -1 : 0
+    a.psp     := dirA != 0 and dirP != 0 and dirA != dirP
+ 
+int HTF_REMAIN_MS = htfCloseT - timenow
+ 
+f_confirmCisd(Setup s, int barX) =>
+    s.cisdDone := true
+    s.cisdBar  := barX
+    if i_cisdShow and not na(s.cisdLvl)
+        s.cisdLine := line.new(nz(s.cisdStart, barX), s.cisdLvl, barX, s.cisdLvl, xloc = xloc.bar_index, color = s.dir == DIR_BULL ? i_cisdBullCol : i_cisdBearCol, style = f_lineStyle(i_cisdStyle), width = i_cisdWidth)
+    if not na(s.cisdLvl)
+        f_projections(s, PROJ_LEVELS)
+    if i_psShow and not (i_psCross and SMT_ON and s.pairBroken)
+        float psY = s.dir == DIR_BULL ? s.c2Ext - i_psOffset * syminfo.mintick : s.c2Ext + i_psOffset * syminfo.mintick
+        s.psLine := label.new(s.c2ExtBar, psY, i_psShape, xloc = xloc.bar_index, color = COL_NONE, textcolor = i_psColor, style = s.dir == DIR_BULL ? label.style_label_up : label.style_label_down, size = f_size(i_psSize))
+    s
+
+f_createSetup(int dir, HtfCandle c2, HtfCandle c1, HtfCandle c0, HtfCandle cur) =>
+    Setup s   = f_newSetup(dir)
+    bool bull = dir == DIR_BULL
+    s.c1Liq     := bull ? c1.l : c1.h
+    s.c1LiqBar  := bull ? c1.lBar : c1.hBar
+    s.c2Ext     := bull ? c2.l : c2.h
+    s.c2ExtBar  := bull ? c2.lBar : c2.hBar
+    s.c2ExtBody := bull ? c2.lBody : c2.hBody
+    s.c2Hi      := c2.h
+    s.c2Lo      := c2.l
+    s.c2Eq      := (c2.h + c2.l) / 2
+    s.cisdLvl   := bull ? c2.bullCisd : c2.bearCisd
+    s.cisdStart := bull ? c2.bullCisdBar : c2.bearCisdBar
+    s.pairExt   := SMT_ON ? (bull ? pL1 : pH1) : na
+    bool hit    = bull ? c2.bullCisdHit : c2.bearCisdHit
+    int  hitBar = bull ? c2.bullCisdHitBar : c2.bearCisdHitBar
+    color lc    = f_lblColor(ST_C2)
+    if i_lblShow
+        s.lC2 := f_modelLabel(s.c2ExtBar, s.c2Ext, dir, TXT_C2, lc)
+    if i_c1lShow
+        s.c1Line := line.new(s.c1LiqBar, s.c1Liq, bar_index - 1, s.c1Liq, xloc = xloc.bar_index, color = i_c1lColor, style = f_lineStyle(i_c1lStyle), width = i_c1lWidth)
+    if i_showSep
+        s.seps.push(f_separator(c1.t))
+        s.seps.push(f_separator(c2.t))
+        s.seps.push(f_separator(cur.t))
+    f_tspot(s, cur.t, cur.tc, cur.o, s.c2Eq)
+    if i_prevEqShow
+        float pEq = (c1.h + c1.l) / 2
+        s.eqLines.push(line.new(cur.t, pEq, cur.tc, pEq, xloc = xloc.bar_time, color = i_prevEqColor, style = f_lineStyle(i_prevEqStyle), width = 1))
+    if i_flShow
+        float y1 = bull ? c1.h : c1.l
+        int   b1 = bull ? c1.hBar : c1.lBar
+        s.flLines.push(line.new(b1, y1, bar_index, y1, xloc = xloc.bar_index, color = i_flColor, style = f_lineStyle(i_flStyle), width = i_flWidth))
+        s.flLvls.push(y1)
+        if not na(c0)
+            float y0 = bull ? c0.h : c0.l
+            int   b0 = bull ? c0.hBar : c0.lBar
+            if bull ? y0 > y1 : y0 < y1
+                s.flLines.push(line.new(b0, y0, bar_index, y0, xloc = xloc.bar_index, color = i_flColor, style = f_lineStyle(i_flStyle), width = i_flWidth))
+                s.flLvls.push(y0)
+    if i_smtShow and (bull ? c2.smtBull : c2.smtBear)
+        s.smtLine := line.new(s.c1LiqBar, s.c1Liq, s.c2ExtBar, s.c2Ext, xloc = xloc.bar_index, color = i_smtColor, width = 1)
+        if i_smtLabel
+            s.smtLbl := label.new(int(math.round((s.c1LiqBar + s.c2ExtBar) / 2.0)), (s.c1Liq + s.c2Ext) / 2, TXT_SMT, xloc = xloc.bar_index, color = COL_NONE, textcolor = i_smtColor, style = bull ? label.style_label_up : label.style_label_down, size = size.tiny)
+    if hit and i_earlyCisd
+        s.early := true
+        f_confirmCisd(s, hitBar)
+    s
+ 
+f_advance(Setup s, HtfCandle cl, HtfCandle cur) =>
+    int  ev   = 0
+    bool bull = s.dir == DIR_BULL
+    if s.state == ST_C2
+        s.c3Eq     := (cl.h + cl.l) / 2
+        bool expansion = bull ? cl.c > s.c2Hi : cl.c < s.c2Lo
+        if s.cisdDone and expansion
+            s.state := ST_C3
+            if i_showSep
+                s.seps.push(f_separator(cur.t))
+            f_tspot(s, cur.t, cur.tc, cur.o, s.c3Eq)
+            if i_prevEqShow
+                s.eqLines.push(line.new(cur.t, s.c2Eq, cur.tc, s.c2Eq, xloc = xloc.bar_time, color = i_prevEqColor, style = f_lineStyle(i_prevEqStyle), width = 1))
+            if i_lblShow
+                s.lC4 := f_modelLabel(bar_index, s.c3Eq, s.dir, TXT_C4, f_lblColor(ST_C3))
+            ev := 1
+        else
+            s.state := ST_CONSOL
+            s.paint(false)
+            ev := 2
+    else if s.state == ST_C3
+        s.state := ST_DONE
+        ev := 3
+    ev
+ 
+f_extendFormationLiq(Setup s) =>
+    bool bull = s.dir == DIR_BULL
+    int  n    = math.min(s.flLines.size(), s.flLvls.size())
+    if n > 0
+        for i = 0 to n - 1
+            float lvl = s.flLvls.get(i)
+            if not na(lvl)
+                s.flLines.get(i).set_x2(bar_index)
+                if bull ? high >= lvl : low <= lvl
+                    s.flLvls.set(i, na)
+    s
+ 
+f_tick(Setup s, HtfCandle cur) =>
+    bool bull = s.dir == DIR_BULL
+    bool fail = false
+    bool cisd = false
+    bool cont = false
+    if s.state == ST_C2
+        if bull ? low < s.c2Ext : high > s.c2Ext
+            s.state := ST_FAILED
+            s.wipeFuture()
+            s.paint(false)
+            fail := true
+    else if s.state == ST_C3
+        if not na(s.c3Eq) and (bull ? low < s.c3Eq : high > s.c3Eq)
+            s.state := ST_FAILED
+            s.tsBox.delete()
+            s.tsBox := na
+            if not na(s.tsEqLine)
+                s.tsEqLine.set_x2(time)
+                s.tsEqLine.set_color(i_lblFail)
+            s.paint(true)
+            fail := true
+    if not fail and (s.state == ST_C2 or s.state == ST_C3)
+        if i_psCross and SMT_ON and not s.pairBroken and not na(s.pairExt)
+            if bull ? pLvL < s.pairExt : pLvH > s.pairExt
+                s.pairBroken := true
+        if s.state == ST_C2
+            if not s.cisdDone and not na(s.cisdLvl) and (bull ? close > s.cisdLvl : close < s.cisdLvl)
+                f_confirmCisd(s, bar_index)
+                cisd := true
+        else
+            if i_contCisd and not s.contHit
+                bool h = bull ? cur.bullCisdHit and cur.bullCisdHitBar == bar_index : cur.bearCisdHit and cur.bearCisdHitBar == bar_index
+                if h
+                    s.contHit   := true
+                    s.contLvl   := bull ? cur.bullCisd : cur.bearCisd
+                    s.contStart := bull ? cur.bullCisdBar : cur.bearCisdBar
+                    s.contLines.push(line.new(nz(s.contStart, bar_index), s.contLvl, bar_index, s.contLvl, xloc = xloc.bar_index, color = i_contCisdCol, style = f_lineStyle(i_cisdStyle), width = i_cisdWidth))
+                    cont := true
+        f_extendFormationLiq(s)
+    [fail, cisd, cont]
+ 
+bool evC2Bull     = false
+bool evC2Bear     = false
+bool evC3Bull     = false
+bool evC3Bear     = false
+bool evC4Bull     = false
+bool evC4Bear     = false
+bool evCisdBull   = false
+bool evCisdBear   = false
+bool evEarlyBull  = false
+bool evEarlyBear  = false
+bool evProjBull   = false
+bool evProjBear   = false
+bool evFailBull   = false
+bool evFailBear   = false
+bool evConsolBull = false
+bool evConsolBear = false
+bool evProtBull   = false
+bool evProtBear   = false
+bool evContBull   = false
+bool evContBear   = false
+bool evSmtBull    = false
+bool evSmtBear    = false
+bool evPsp        = false
+ 
+var array<Setup> setups = array.new<Setup>()
+ 
+if htfClosedNow and htfs.size() >= 2
+    HtfCandle cl = htfs.get(htfs.size() - 1)
+    HtfCandle c1 = htfs.get(htfs.size() - 2)
+    HtfCandle c0 = htfs.size() >= 3 ? htfs.get(htfs.size() - 3) : na
+    for s in setups
+        int ev = f_advance(s, cl, curHtf)
+        if ev == 1
+            evC3Bull := evC3Bull or s.dir == DIR_BULL
+            evC3Bear := evC3Bear or s.dir == DIR_BEAR
+        else if ev == 2
+            evConsolBull := evConsolBull or s.dir == DIR_BULL
+            evConsolBear := evConsolBear or s.dir == DIR_BEAR
+        else if ev == 3
+            evC4Bull := evC4Bull or s.dir == DIR_BULL
+            evC4Bear := evC4Bear or s.dir == DIR_BEAR
+    evPsp := SMT_ON and (cl.psp or c1.psp)
+    if MODEL_ON
+        bool bullC2 = ALLOW_BULL and cl.l < c1.l and cl.c > c1.l and (not USE_TF or cl.lowInWin)
+        bool bearC2 = ALLOW_BEAR and cl.h > c1.h and cl.c < c1.h and (not USE_TF or cl.highInWin)
+        if bullC2
+            Setup sb = f_createSetup(DIR_BULL, cl, c1, c0, curHtf)
+            setups.push(sb)
+            evC2Bull  := true
+            evSmtBull := cl.smtBull
+            if sb.early
+                evCisdBull := true
+                evProjBull := true
+                evProtBull := true
+        if bearC2
+            Setup sr = f_createSetup(DIR_BEAR, cl, c1, c0, curHtf)
+            setups.push(sr)
+            evC2Bear  := true
+            evSmtBear := cl.smtBear
+            if sr.early
+                evCisdBear := true
+                evProjBear := true
+                evProtBear := true
+        while setups.size() > SETUP_KEEP
+            Setup old = setups.shift()
+            old.wipeAll()
+ 
+for s in setups
+    [f, c, n] = f_tick(s, curHtf)
+    if f
+        evFailBull := evFailBull or s.dir == DIR_BULL
+        evFailBear := evFailBear or s.dir == DIR_BEAR
+    if c
+        bool prot = not (i_psCross and SMT_ON and s.pairBroken)
+        evCisdBull := evCisdBull or s.dir == DIR_BULL
+        evCisdBear := evCisdBear or s.dir == DIR_BEAR
+        if s.dir == DIR_BULL
+            evProjBull := true
+        else
+            evProjBear := true
+        evProtBull := evProtBull or (prot and s.dir == DIR_BULL)
+        evProtBear := evProtBear or (prot and s.dir == DIR_BEAR)
+    if n
+        evContBull := evContBull or s.dir == DIR_BULL
+        evContBear := evContBear or s.dir == DIR_BEAR
+ 
+var line earlyBullLn = na
+var line earlyBearLn = na
+if htfClosedNow
+    earlyBullLn.delete()
+    earlyBearLn.delete()
+    earlyBullLn := na
+    earlyBearLn := na
+if MODEL_ON and i_earlyCisd and htfs.size() >= 1
+    HtfCandle pv = htfs.last()
+    if not curHtf.bullCisdHit and not na(earlyBullLn)
+        earlyBullLn.delete()
+        earlyBullLn := na
+    if not curHtf.bearCisdHit and not na(earlyBearLn)
+        earlyBearLn.delete()
+        earlyBearLn := na
+    if ALLOW_BULL and curHtf.l < pv.l and curHtf.bullCisdHit and curHtf.bullCisdHitBar == bar_index and (not USE_TF or curHtf.lowInWin)
+        evEarlyBull := true
+        if i_cisdShow
+            earlyBullLn.delete()
+            earlyBullLn := line.new(nz(curHtf.bullCisdBar, bar_index), curHtf.bullCisd, bar_index, curHtf.bullCisd, xloc = xloc.bar_index, color = i_earlyCisdCol, style = f_lineStyle(i_cisdStyle), width = i_cisdWidth)
+    if ALLOW_BEAR and curHtf.h > pv.h and curHtf.bearCisdHit and curHtf.bearCisdHitBar == bar_index and (not USE_TF or curHtf.highInWin)
+        evEarlyBear := true
+        if i_cisdShow
+            earlyBearLn.delete()
+            earlyBearLn := line.new(nz(curHtf.bearCisdBar, bar_index), curHtf.bearCisd, bar_index, curHtf.bearCisd, xloc = xloc.bar_index, color = i_earlyCisdCol, style = f_lineStyle(i_cisdStyle), width = i_cisdWidth)
+ 
+f_po3Index(array<HtfCandle> lst, int b) =>
+    int idx = -1
+    if not na(b)
+        for j = 0 to lst.size() - 1
+            if lst.get(j).oBar <= b
+                idx := j
+    idx
+ 
+var array<box>   po3Bodies = array.new<box>()
+var array<line>  po3Wicks  = array.new<line>()
+var array<label> po3Labels = array.new<label>()
+var array<line>  po3Levels = array.new<line>()
+ 
+if barstate.islast
+    po3Bodies.wipe()
+    po3Wicks.wipe()
+    po3Labels.wipe()
+    po3Levels.wipe()
+    if HTF_DRAW_ON and not na(curHtf)
+        int step     = i_htfWidth + i_htfSpacing
+        int fitCount = math.max(1, int(math.floor((499 - i_htfOffset - i_htfWidth) / step)) + 1)
+        int nShow    = math.min(i_htfCount, htfs.size() + 1, fitCount)
+        array<HtfCandle> po3 = array.new<HtfCandle>()
+        if nShow > 1
+            for k = htfs.size() - (nShow - 1) to htfs.size() - 1
+                if k >= 0 and k < htfs.size()
+                    po3.push(htfs.get(k))
+        po3.push(curHtf)
+        int xBase = bar_index + i_htfOffset
+        int half  = int(i_htfWidth / 2)
+        bool   dayHtf = HTF_SEC >= 86400 and HTF_SEC < 604800
+        string tFmt   = HTF_SEC < 86400 ? "HH:mm" : HTF_SEC < 604800 ? "EEE" : HTF_SEC < 2419200 ? "dd MMM" : "MMM yy"
+        string tZone  = dayHtf ? syminfo.timezone : TZ_USED
+        for j = 0 to po3.size() - 1
+            HtfCandle hc = po3.get(j)
+            int   xL   = xBase + j * step
+            int   xR   = xL + i_htfWidth
+            int   xM   = xL + half
+            bool  up   = hc.c >= hc.o
+            color body = up ? i_htfBullBody : i_htfBearBody
+            color brd  = up ? i_htfBullBorder : i_htfBearBorder
+            color wck  = up ? i_htfBullWick : i_htfBearWick
+            float bTop = math.max(hc.o, hc.c)
+            float bBot = math.min(hc.o, hc.c)
+            if hc.h > bTop
+                po3Wicks.push(line.new(xM, hc.h, xM, bTop, xloc = xloc.bar_index, color = wck, width = 1))
+            if hc.l < bBot
+                po3Wicks.push(line.new(xM, bBot, xM, hc.l, xloc = xloc.bar_index, color = wck, width = 1))
+            po3Bodies.push(box.new(xL, math.max(hc.o, hc.c), xR, math.min(hc.o, hc.c), xloc = xloc.bar_index, border_color = brd, bgcolor = body, border_width = 1))
+            if i_htfTimeLbl
+                int tRef = dayHtf ? nz(hc.tc, hc.t + HTF_SEC * 1000) - 1 : hc.t
+                po3Labels.push(label.new(xM, hc.l, str.format_time(tRef, tFmt, tZone), xloc = xloc.bar_index, color = COL_NONE, textcolor = i_htfTimeColor, style = label.style_label_up, size = f_size(i_htfTimeSize)))
+            if i_pspShow and SMT_ON and hc.psp
+                po3Labels.push(label.new(xM, hc.h, TXT_PSP, xloc = xloc.bar_index, color = COL_NONE, textcolor = i_pspColor, style = label.style_label_down, size = size.tiny))
+            if i_smtHtf and SMT_ON and j > 0
+                HtfCandle pc = po3.get(j - 1)
+                int xPm = xBase + (j - 1) * step + half
+                if hc.smtBull
+                    po3Levels.push(line.new(xPm, pc.l, xM, hc.l, xloc = xloc.bar_index, color = i_smtColor, width = 1))
+                if hc.smtBear
+                    po3Levels.push(line.new(xPm, pc.h, xM, hc.h, xloc = xloc.bar_index, color = i_smtColor, width = 1))
+        if i_htfLevels and setups.size() > 0
+            Setup ls = setups.last()
+            if ls.state != ST_FAILED
+                int j1 = f_po3Index(po3, ls.c1LiqBar)
+                int j2 = f_po3Index(po3, ls.c2ExtBar)
+                int jL = po3.size() - 1
+                if i_c1lShow and j1 >= 0 and j2 >= 0
+                    int jE = math.min(j2 + 1, jL)
+                    po3Levels.push(line.new(xBase + j1 * step + half, ls.c1Liq, xBase + jE * step + i_htfWidth, ls.c1Liq, xloc = xloc.bar_index, color = i_c1lColor, style = f_lineStyle(i_c1lStyle), width = i_c1lWidth))
+                if i_eqShow and j2 >= 0 and j2 + 1 <= jL
+                    int j3 = j2 + 1
+                    po3Levels.push(line.new(xBase + j2 * step + half, ls.c2Eq, xBase + j3 * step + i_htfWidth, ls.c2Eq, xloc = xloc.bar_index, color = i_eqColor, style = f_lineStyle(i_eqStyle), width = 1))
+                    if not na(ls.c3Eq) and j3 + 1 <= jL
+                        int j4 = j3 + 1
+                        po3Levels.push(line.new(xBase + j3 * step + half, ls.c3Eq, xBase + j4 * step + i_htfWidth, ls.c3Eq, xloc = xloc.bar_index, color = i_eqColor, style = f_lineStyle(i_eqStyle), width = 1))
+        if i_htfLevels
+            po3Levels.push(line.new(curHtf.oBar, curHtf.o, xBase + (po3.size() - 1) * step, curHtf.o, xloc = xloc.bar_index, color = color.new(i_c1lColor, 40), width = 1))
+ 
+f_sizeUp(string s) =>
+    switch s
+        SIZE_TINY   => size.small
+        SIZE_SMALL  => size.normal
+        SIZE_NORMAL => size.large
+        SIZE_LARGE  => size.huge
+        => size.normal
+ 
+string INFO_ASSET     = barstate.islast ? syminfo.ticker + " · " + f_tfToLabel(timeframe.period) : ""
+string INFO_MODEL     = PAIR_NAME + TXT_MODEL
+string INFO_COUNTDOWN = barstate.islast ? f_countdown(HTF_REMAIN_MS) : ""
+string INFO_FILTER    = barstate.islast and USE_TF ? f_filterText() : ""
+string INFO_BIAS      = TXT_BIAS + BIAS_TEXT + (INFO_FILTER == "" ? "" : "\n" + INFO_FILTER)
+string INFO_WARN      = not PAIR_VALID ? TXT_INVALID : not LTF_OK ? TXT_WARN : ""
+bool   INFO_HAS_WARN  = INFO_WARN != ""
+ 
+var table infoTbl = table.new(f_tablePos(i_tblPos), 1, 5, bgcolor = i_tblBg, frame_color = i_tblBorder ? i_tblBorderCol : COL_NONE, frame_width = i_tblBorder ? 1 : 0, border_color = i_tblBorder ? i_tblBorderCol : COL_NONE, border_width = i_tblBorder ? 1 : 0)
+var label infoLbl = na
+ 
+if barstate.islast and i_tblShow
+    if i_tblPos != POS_ONCHART
+        infoTbl.clear(0, 0, 0, 4)
+        int row = 0
+        if i_tblAsset
+            infoTbl.cell(0, row, INFO_ASSET, text_color = i_tblText, text_size = f_size(i_tblSize), text_font_family = font.family_monospace, bgcolor = i_tblBg)
+            row += 1
+        infoTbl.cell(0, row, INFO_MODEL, text_color = i_tblText, text_size = f_size(i_tblSize), text_font_family = font.family_monospace, bgcolor = i_tblBg)
+        row += 1
+        if i_tblCountdown
+            infoTbl.cell(0, row, INFO_COUNTDOWN, text_color = i_tblText, text_size = f_sizeUp(i_tblSize), text_font_family = font.family_monospace, bgcolor = i_tblBg)
+            row += 1
+        if i_tblBias
+            infoTbl.cell(0, row, INFO_BIAS, text_color = i_tblText, text_size = f_size(i_tblSize), text_font_family = font.family_monospace, bgcolor = i_tblBg)
+            row += 1
+        if INFO_HAS_WARN
+            infoTbl.cell(0, row, INFO_WARN, text_color = COL_WARN, text_size = f_size(i_tblSize), text_font_family = font.family_monospace, bgcolor = i_tblBg)
+    else
+        string txt = (i_tblAsset ? INFO_ASSET + "\n" : "") + INFO_MODEL + (i_tblCountdown ? "\n" + INFO_COUNTDOWN : "") + (i_tblBias ? "\n" + INFO_BIAS : "") + (INFO_HAS_WARN ? "\n" + INFO_WARN : "")
+        int nC  = math.min(i_htfCount, htfs.size() + 1)
+        int xOn = math.min(bar_index + 499, bar_index + i_htfOffset + nC * (i_htfWidth + i_htfSpacing) + 6)
+        if na(infoLbl)
+            infoLbl := label.new(xOn, nz(curHtf.o, close), txt, xloc = xloc.bar_index, color = i_tblBg, textcolor = INFO_HAS_WARN ? COL_WARN : i_tblText, style = label.style_label_left, size = f_size(i_tblSize), textalign = text.align_center, text_font_family = font.family_monospace)
+        else
+            infoLbl.set_xy(xOn, nz(curHtf.o, close))
+            infoLbl.set_text(txt)
+            infoLbl.set_textcolor(INFO_HAS_WARN ? COL_WARN : i_tblText)
+ 
+string AL_PFX = TXT_ALERT_NAME + " | " + syminfo.ticker + " | " + PAIR_NAME + " | "
+ 
+if i_alC2 and evC2Bull
+    alert(AL_PFX + "Bullish C2 Formation", ALERT_FREQ)
+if i_alC2 and evC2Bear
+    alert(AL_PFX + "Bearish C2 Formation", ALERT_FREQ)
+if i_alC3 and evC3Bull
+    alert(AL_PFX + "Bullish C3 Formation", ALERT_FREQ)
+if i_alC3 and evC3Bear
+    alert(AL_PFX + "Bearish C3 Formation", ALERT_FREQ)
+if i_alC4 and evC4Bull
+    alert(AL_PFX + "Bullish C4 Formation", ALERT_FREQ)
+if i_alC4 and evC4Bear
+    alert(AL_PFX + "Bearish C4 Formation", ALERT_FREQ)
+if i_alCisd and i_alProj and evCisdBull and evProjBull
+    alert(AL_PFX + "Bullish CISD + Projection Formed @ " + str.tostring(close, format.mintick), ALERT_FREQ)
+else if i_alCisd and evCisdBull and not (i_alProj and evProjBull)
+    alert(AL_PFX + "Bullish CISD @ " + str.tostring(close, format.mintick), ALERT_FREQ)
+else if i_alProj and evProjBull
+    alert(AL_PFX + "Bullish Projection Formed", ALERT_FREQ)
+if i_alCisd and i_alProj and evCisdBear and evProjBear
+    alert(AL_PFX + "Bearish CISD + Projection Formed @ " + str.tostring(close, format.mintick), ALERT_FREQ)
+else if i_alCisd and evCisdBear and not (i_alProj and evProjBear)
+    alert(AL_PFX + "Bearish CISD @ " + str.tostring(close, format.mintick), ALERT_FREQ)
+else if i_alProj and evProjBear
+    alert(AL_PFX + "Bearish Projection Formed", ALERT_FREQ)
+if i_alEarlyCisd and evEarlyBull
+    alert(AL_PFX + "Bullish Early CISD (C2)", ALERT_FREQ)
+if i_alEarlyCisd and evEarlyBear
+    alert(AL_PFX + "Bearish Early CISD (C2)", ALERT_FREQ)
+if i_alFail and evFailBull
+    alert(AL_PFX + "Bullish Setup Failed", ALERT_FREQ)
+if i_alFail and evFailBear
+    alert(AL_PFX + "Bearish Setup Failed", ALERT_FREQ)
+if i_alFail and evConsolBull
+    alert(AL_PFX + "Bullish Setup Consolidation", ALERT_FREQ)
+if i_alFail and evConsolBear
+    alert(AL_PFX + "Bearish Setup Consolidation", ALERT_FREQ)
+if i_alProtected and evProtBull
+    alert(AL_PFX + "Bullish Protected Swing", ALERT_FREQ)
+if i_alProtected and evProtBear
+    alert(AL_PFX + "Bearish Protected Swing", ALERT_FREQ)
+if i_alCont and evContBull
+    alert(AL_PFX + "Bullish Continuation CISD", ALERT_FREQ)
+if i_alCont and evContBear
+    alert(AL_PFX + "Bearish Continuation CISD", ALERT_FREQ)
+if i_alSmt and evSmtBull
+    alert(AL_PFX + "Bullish SMT vs " + SMT_SYMBOL, ALERT_FREQ)
+if i_alSmt and evSmtBear
+    alert(AL_PFX + "Bearish SMT vs " + SMT_SYMBOL, ALERT_FREQ)
+if i_alSmt and evPsp
+    alert(AL_PFX + "PSP vs " + SMT_SYMBOL, ALERT_FREQ)
+ 
+alertcondition(evC2Bull,    "TTFM° Bullish C2",           "Fractal Model° [Pro+]: Bullish C2 Formation")
+alertcondition(evC2Bear,    "TTFM° Bearish C2",           "Fractal Model° [Pro+]: Bearish C2 Formation")
+alertcondition(evC3Bull,    "TTFM° Bullish C3",           "Fractal Model° [Pro+]: Bullish C3 Formation")
+alertcondition(evC3Bear,    "TTFM° Bearish C3",           "Fractal Model° [Pro+]: Bearish C3 Formation")
+alertcondition(evC4Bull,    "TTFM° Bullish C4",           "Fractal Model° [Pro+]: Bullish C4 Formation")
+alertcondition(evC4Bear,    "TTFM° Bearish C4",           "Fractal Model° [Pro+]: Bearish C4 Formation")
+alertcondition(evCisdBull,  "TTFM° Bullish CISD",         "Fractal Model° [Pro+]: Bullish CISD")
+alertcondition(evCisdBear,  "TTFM° Bearish CISD",         "Fractal Model° [Pro+]: Bearish CISD")
+alertcondition(evEarlyBull, "TTFM° Bullish Early CISD",   "Fractal Model° [Pro+]: Bullish Early CISD (C2)")
+alertcondition(evEarlyBear, "TTFM° Bearish Early CISD",   "Fractal Model° [Pro+]: Bearish Early CISD (C2)")
+alertcondition(evProjBull,  "TTFM° Bullish Projection",   "Fractal Model° [Pro+]: Bullish Projection Formed")
+alertcondition(evProjBear,  "TTFM° Bearish Projection",   "Fractal Model° [Pro+]: Bearish Projection Formed")
+alertcondition(evFailBull or evFailBear, "TTFM° Setup Failed", "Fractal Model° [Pro+]: Setup Failed")
+alertcondition(evProtBull or evProtBear, "TTFM° Protected Swing", "Fractal Model° [Pro+]: Protected Swing")
+alertcondition(evContBull or evContBear, "TTFM° Continuation CISD", "Fractal Model° [Pro+]: Continuation CISD")

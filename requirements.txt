@@ -1,0 +1,5 @@
+requests>=2.31
+discord.py>=2.4
+# Provides a Node.js binary for the OpenPineScript engine.  Skip this line if
+# the host already has Node 20+ on PATH.
+nodejs-wheel-binaries>=24.0

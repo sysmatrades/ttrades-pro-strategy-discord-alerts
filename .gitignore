@@ -1,0 +1,28 @@
+# Secrets and runtime state
+.env
+.env.*
+!.env.example
+state*.json
+subscriptions*.json
+*.log
+
+# Python / Node environments
+.venv/
+js/node_modules/
+__pycache__/
+*.pyc
+
+# Backups, staging, deploy artifacts
+*.bak-*
+*.broken-*
+stage/
+deploy-*/
+archive/
+out*/
+*.tar.gz
+
+# Editors / OS
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db

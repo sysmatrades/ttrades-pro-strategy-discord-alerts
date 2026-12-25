@@ -1,0 +1,12 @@
+//@version=5
+indicator("Signal Test", overlay=true)
+fast = ta.sma(close, 5)
+slow = ta.sma(close, 20)
+plot(fast, "Fast", color=color.blue)
+plot(slow, "Slow", color=color.orange)
+buy = ta.crossover(fast, slow)
+sell = ta.crossunder(fast, slow)
+plotshape(buy, "Buy", shape.triangleup, location.belowbar, color.green, size=size.small)
+plotshape(sell, "Sell", shape.triangledown, location.abovebar, color.red, size=size.small)
+alertcondition(buy, "Buy alert", "BUY")
+alertcondition(sell, "Sell alert", "SELL")
